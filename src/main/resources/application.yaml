@@ -1,0 +1,46 @@
+A
+server:
+    port: 8081
+
+spring:
+    application:
+        name: notification-service
+
+    kafka:
+        bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+
+        consumer:
+            group-id: notification-group
+            auto-offset-reset: earliest
+            enable-auto-commit: false
+
+    producer:
+        key-serializer: org.apache.kafka.common.serialization.StringSerializer
+        value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+
+    mail:
+        host: ${MAIL_HOST:smtp.gmail.com}
+        port: ${MAIL_PORT:587}
+
+        username: ${MAIL_USERNAME}
+        password: ${MAIL_PASSWORD}
+
+        properties:
+            mail:
+                smtp:
+                    auth: true
+                    starttls:
+                        enable: true
+                        required: true
+                transport:
+                    protocol: smtp
+
+app:
+    kafka:
+        topic:
+            user-events: user-events
+
+logging:
+    level:
+        ru.rudnev.notificationservice: INFO
+        org.springframework.kafka: INFO
