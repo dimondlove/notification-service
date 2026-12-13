@@ -18,6 +18,7 @@
 - Testcontainers
 - GreenMail
 - Awaitility
+- springdoc-openapi (Swagger UI)
 
 ## Требования
 
@@ -203,6 +204,20 @@ Content-Type: application/json
 При некорректных данных возвращается HTTP 400.
 
 При ошибке отправки письма возвращается HTTP 500.
+
+## Swagger / OpenAPI
+
+Документация API генерируется библиотекой springdoc-openapi. После запуска приложения:
+
+| Что                         | URL                                      |
+|-----------------------------|------------------------------------------|
+| Swagger UI (тестирование)   | http://localhost:8081/swagger-ui.html    |
+| Спецификация OpenAPI (JSON) | http://localhost:8081/v3/api-docs        |
+| Спецификация OpenAPI (YAML) | http://localhost:8081/v3/api-docs.yaml   |
+
+В Swagger UI можно изучить схему запроса, коды ответов и выполнить запрос кнопкой **Try it out**.
+
+> **Внимание:** запрос из Swagger UI отправляет настоящее письмо через настроенный SMTP-сервер. Для проверки используй свой email.
 
 ## Настройка приложения
 
@@ -437,6 +452,7 @@ mvn test
 | `shouldSendEmailWhenUserDeletedThroughKafka` | Получение события `DELETED` и отправка письма |
 | `shouldSendEmailThroughRestApi` | Отправка письма через REST API |
 | `shouldReturnBadRequestForInvalidEmail` | Проверка валидации email |
+| `shouldExposeOpenApiDocumentation` | Доступность OpenAPI-спецификации с описанием эндпоинта |
 
 GreenMail используется вместо реального почтового сервера, поэтому тесты не отправляют настоящие письма пользователям.
 
@@ -452,7 +468,8 @@ src/main/java/ru/rudnev/notificationservice/
 ├── NotificationServiceApplication.java
 │
 ├── config/
-│   └── KafkaConsumerConfig.java
+│   ├── KafkaConsumerConfig.java
+│   └── OpenApiConfig.java
 │
 ├── controller/
 │   └── NotificationController.java
