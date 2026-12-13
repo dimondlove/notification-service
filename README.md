@@ -7,7 +7,7 @@
 ## Стек
 
 - Java 17
-- Spring Boot 3.3.5
+- Spring Boot 4.0.9
 - Spring Web
 - Spring Validation
 - Spring Kafka (Kafka Consumer)
