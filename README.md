@@ -461,7 +461,7 @@ src/main/java/ru/rudnev/notificationservice/
 │   ├── NotificationRequest.java
 │   └── UserEvent.java
 │
-├── entity/
+├── enums/
 │   └── UserEventType.java
 │
 ├── exception/
@@ -471,8 +471,11 @@ src/main/java/ru/rudnev/notificationservice/
 │   └── UserEventListener.java
 │
 └── service/
-    ├── EmailService.java
-    └── NotificationService.java
+    ├── EmailService.java              (интерфейс)
+    ├── NotificationService.java       (интерфейс)
+    └── impl/
+        ├── EmailServiceImpl.java
+        └── NotificationServiceImpl.java
 ```
 
 Тесты:

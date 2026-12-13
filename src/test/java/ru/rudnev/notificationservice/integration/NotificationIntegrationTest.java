@@ -30,12 +30,13 @@ import org.testcontainers.utility.DockerImageName;
 
 import ru.rudnev.notificationservice.dto.UserEvent;
 import ru.rudnev.notificationservice.dto.NotificationRequest;
-import ru.rudnev.notificationservice.entity.UserEventType;
+import ru.rudnev.notificationservice.enums.UserEventType;
 
 import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.*;
 import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
