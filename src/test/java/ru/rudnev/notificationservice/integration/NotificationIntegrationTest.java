@@ -292,4 +292,27 @@ class NotificationIntegrationTest {
                 response.getStatusCode()
         );
     }
+
+    @Test
+    void shouldExposeOpenApiDocumentation() {
+
+        ResponseEntity<String> response =
+                restTemplate.getForEntity(
+                        "/v3/api-docs",
+                        String.class
+                );
+
+        assertEquals(
+                HttpStatus.OK,
+                response.getStatusCode()
+        );
+
+        String body = response.getBody();
+
+        assertTrue(
+                body != null
+                        && body.contains("/api/notifications/send")
+                        && body.contains("Notification Service API")
+        );
+    }
 }
