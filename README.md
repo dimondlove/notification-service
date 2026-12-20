@@ -2,42 +2,73 @@
 
 Микросервис для отправки email-уведомлений пользователям при создании или удалении аккаунта.
 
-Получает события от `user-service` через Apache Kafka, обрабатывает их и отправляет электронные письма. Также предоставляет собственный REST API для отправки уведомлений без использования Kafka.
+Получает события от `user-service` через Apache Kafka, обрабатывает их и отправляет электронные письма. Также предоставляет собственный REST API для отправки уведомлений без использования Kafka. Регистрируется в Eureka, получает настройки от config-server и доступен клиентам через api-gateway.
 
 ## Стек
 
 - Java 17
-- Spring Boot 4.0.9
+- Spring Boot 4.0.11
+- Spring Cloud 2025.1.6 (Config Client, Netflix Eureka Client)
 - Spring Web
 - Spring Validation
 - Spring Kafka (Kafka Consumer)
 - Spring Boot Starter Mail
+- springdoc-openapi (Swagger UI)
 - Apache Kafka (в Docker, KRaft)
 - SMTP (Gmail)
 - JUnit 5
 - Testcontainers
 - GreenMail
 - Awaitility
-- springdoc-openapi (Swagger UI)
 
 ## Требования
 
 - JDK 17+
-- Maven
+- Maven (или запуск из IntelliJ IDEA)
 - Docker и Docker Compose
 - Запущенный экземпляр Apache Kafka
+- Запущенные `discovery-server` и `config-server`
 - Почтовый ящик с доступом к SMTP (для реальной отправки писем)
 
-## Архитектура взаимодействия
+## Архитектура системы
+
+```text
+                         клиент
+                           |
+                           v
+                   +---------------+  настройки   +---------------+
+                   |  api-gateway  |------------->| config-server |
+                   |     :8080     |              |     :8888     |
+                   +-------+-------+              +-------+-------+
+                           | lb://                        ^
+                           v                              | настройки
+                   +---------------+                      |
+                   |discovery-server| <---- регистрация --+---- notification-service :8081
+                   |  Eureka :8761  | <---- регистрация ------- user-service :8082
+                   +---------------+
+```
+
+| Компонент              | Порт | Назначение                                            |
+|------------------------|------|-------------------------------------------------------|
+| `api-gateway`          | 8080 | единая точка входа, маршрутизация, circuit breaker    |
+| `notification-service` | 8081 | email-уведомления (этот проект)                       |
+| `user-service`         | 8082 | управление пользователями                             |
+| `discovery-server`     | 8761 | Eureka: обнаружение сервисов                          |
+| `config-server`        | 8888 | Spring Cloud Config: внешняя конфигурация             |
+| Apache Kafka           | 9092 | брокер сообщений                                      |
+
+REST API доступен клиентам через шлюз: `http://localhost:8080/api/notifications/...`. Напрямую сервис доступен на `http://localhost:8081`.
+
+## Взаимодействие
+
+Основной сценарий: `user-service` публикует событие в Kafka, `notification-service` его получает и отправляет письмо.
 
 ```text
                   user-service
                        |
-                       |
                        v
                  Apache Kafka
                  Topic: user-events
-                       |
                        |
                        v
               UserEventListener
@@ -111,8 +142,8 @@ notification-group
 
 Поддерживаемые операции:
 
-| Операция | Описание |
-|----------|----------|
+| Операция  | Описание          |
+|-----------|-------------------|
 | `CREATED` | Создание аккаунта |
 | `DELETED` | Удаление аккаунта |
 
@@ -120,24 +151,22 @@ notification-group
 
 В зависимости от операции отправляется соответствующее письмо.
 
-| Операция | Тема письма | Текст письма |
-|----------|-------------|--------------|
+| Операция  | Тема письма          | Текст письма                                                    |
+|-----------|----------------------|-----------------------------------------------------------------|
 | `CREATED` | Регистрация аккаунта | Здравствуйте! Ваш аккаунт на сайте Ваш сайт был успешно создан. |
-| `DELETED` | Удаление аккаунта | Здравствуйте! Ваш аккаунт был удалён. |
+| `DELETED` | Удаление аккаунта    | Здравствуйте! Ваш аккаунт был удалён.                           |
 
-За получение сообщений отвечает `UserEventListener`.
-
-За формирование уведомлений отвечает `NotificationService`.
-
-За непосредственную отправку писем отвечает `EmailService`.
+За получение сообщений отвечает `UserEventListener`, за формирование уведомлений `NotificationService`, за непосредственную отправку писем `EmailService`.
 
 ## REST API
 
-Базовый URL:
+Базовый URL (через шлюз):
 
 ```text
-http://localhost:8081/api/notifications
+http://localhost:8080/api/notifications
 ```
+
+Напрямую к сервису: `http://localhost:8081/api/notifications`.
 
 ### Отправка уведомления
 
@@ -149,10 +178,8 @@ POST /api/notifications/send
 
 #### Создание аккаунта
 
-Запрос:
-
 ```http
-POST http://localhost:8081/api/notifications/send
+POST http://localhost:8080/api/notifications/send
 Content-Type: application/json
 ```
 
@@ -196,18 +223,20 @@ Content-Type: application/json
 
 Для входящего запроса используются Jakarta Validation.
 
-| Поле | Правила |
-|------|---------|
-| email | обязательное, корректный формат email |
+| Поле      | Правила                               |
+|-----------|---------------------------------------|
+| email     | обязательное, корректный формат email |
 | operation | обязательное, `CREATED` или `DELETED` |
 
 При некорректных данных возвращается HTTP 400.
 
 При ошибке отправки письма возвращается HTTP 500.
 
+Если `notification-service` недоступен, шлюз возвращает 503 (см. раздел «Отказоустойчивость»).
+
 ## Swagger / OpenAPI
 
-Документация API генерируется библиотекой springdoc-openapi. После запуска приложения:
+Документация API генерируется библиотекой springdoc-openapi. Swagger UI доступен напрямую у сервиса:
 
 | Что                         | URL                                      |
 |-----------------------------|------------------------------------------|
@@ -219,39 +248,61 @@ Content-Type: application/json
 
 > **Внимание:** запрос из Swagger UI отправляет настоящее письмо через настроенный SMTP-сервер. Для проверки используй свой email.
 
-## Настройка приложения
+## Отказоустойчивость
 
-Основной файл конфигурации:
+Запросы к сервису проходят через `api-gateway`, где настроен circuit breaker (Resilience4j):
 
-```text
-src/main/resources/application.yml
+- если `notification-service` не отвечает или не успевает ответить за 5 секунд, шлюз возвращает ответ **503** с JSON-описанием;
+- когда доля неудачных вызовов превышает 50% (после 5 вызовов), цепь размыкается и запросы сразу получают 503;
+- через 10 секунд шлюз пропускает пробные запросы, и при успехе работа восстанавливается.
+
+Пример ответа шлюза:
+
+```json
+{
+  "status": 503,
+  "error": "Service Unavailable",
+  "service": "notification-service",
+  "message": "Сервис notification-service временно недоступен. Повторите запрос позже.",
+  "timestamp": "2026-12-12T12:00:00.123456"
+}
 ```
 
-Пример настроек:
+Это относится только к REST API. Обработка событий из Kafka от шлюза не зависит.
+
+## Настройка приложения
+
+Настройки сервиса хранятся на `config-server`. В самом проекте остаются только имя приложения, адрес config-server и учётные данные почты.
+
+`src/main/resources/application.yml`:
+
+```yaml
+spring:
+  application:
+    name: notification-service
+  config:
+    import: configserver:${CONFIG_SERVER_URL:http://localhost:8888}
+  mail:
+    username: ${MAIL_USERNAME}
+    password: ${MAIL_PASSWORD}
+```
+
+Остальные настройки лежат в `config-server` в файле `configurations/notification-service.yml`:
 
 ```yaml
 server:
   port: 8081
 
 spring:
-  application:
-    name: notification-service
-
   kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
-
+    bootstrap-servers: localhost:9092
     consumer:
       group-id: notification-group
       auto-offset-reset: earliest
       enable-auto-commit: false
-
   mail:
-    host: ${MAIL_HOST:smtp.gmail.com}
-    port: ${MAIL_PORT:587}
-
-    username: ${MAIL_USERNAME}
-    password: ${MAIL_PASSWORD}
-
+    host: smtp.gmail.com
+    port: 587
     properties:
       mail:
         smtp:
@@ -267,21 +318,35 @@ app:
     topic:
       user-events: user-events
 
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
 logging:
   level:
     ru.rudnev.notificationservice: INFO
     org.springframework.kafka: INFO
 ```
 
+Общие настройки регистрации в Eureka лежат в `configurations/application.yml` и применяются ко всем сервисам.
+
+Проверить, какие настройки отдаёт config-server: `http://localhost:8888/notification-service/default`.
+
+Config-server должен быть запущен до сервиса, иначе `notification-service` не стартует (это сознательное поведение).
+
 ### Переменные окружения
 
-| Переменная | Значение по умолчанию / пример | Описание |
-|------------|---------------------------------|----------|
-| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Адрес Kafka |
-| `MAIL_HOST` | `smtp.gmail.com` | SMTP-сервер |
-| `MAIL_PORT` | `587` | SMTP-порт |
-| `MAIL_USERNAME` | `your-email@gmail.com` | Email отправителя |
-| `MAIL_PASSWORD` | `your-app-password` | Пароль приложения |
+| Переменная          | Значение по умолчанию / пример | Описание                       |
+|---------------------|--------------------------------|--------------------------------|
+| `CONFIG_SERVER_URL` | `http://localhost:8888`        | Адрес config-server            |
+| `MAIL_USERNAME`     | `your-email@gmail.com`         | Email отправителя              |
+| `MAIL_PASSWORD`     | `your-app-password`            | Пароль приложения              |
+
+Адреса Kafka и SMTP-сервера (`localhost:9092`, `smtp.gmail.com:587`) меняются в файле `notification-service.yml` на config-server, после чего сервис нужно перезапустить.
+
+Логин и пароль почты намеренно не хранятся на config-server: они берутся из переменных окружения.
 
 ### Настройка Gmail
 
@@ -309,13 +374,7 @@ $env:MAIL_USERNAME="your-email@gmail.com"
 $env:MAIL_PASSWORD="your-app-password"
 ```
 
-При необходимости можно также указать адрес Kafka и SMTP:
-
-```bash
-export KAFKA_BOOTSTRAP_SERVERS="localhost:9092"
-export MAIL_HOST="smtp.gmail.com"
-export MAIL_PORT="587"
-```
+При запуске из IntelliJ IDEA переменные задаются в Run Configuration → Environment variables.
 
 ## Запуск
 
@@ -352,21 +411,13 @@ docker exec -it kafka /opt/kafka/bin/kafka-topics.sh \
 
 ### 2. Запуск notification-service
 
-Перейти в директорию проекта:
-
-```bash
-cd notification-service
-```
-
-Установить переменные окружения для SMTP.
-
-Запустить приложение:
+Перед запуском должны работать `discovery-server` и `config-server`. Задай переменные окружения для SMTP, затем запусти приложение:
 
 ```bash
 mvn spring-boot:run
 ```
 
-Или запустить `NotificationServiceApplication` из IntelliJ IDEA.
+или запусти `NotificationServiceApplication` из IntelliJ IDEA.
 
 Приложение стартует на:
 
@@ -374,16 +425,20 @@ mvn spring-boot:run
 http://localhost:8081
 ```
 
+После запуска сервис появится в дашборде Eureka: http://localhost:8761.
+
 ### 3. Запуск всей системы
 
-Для полноценной работы необходимо запустить:
+Порядок запуска:
 
-1. PostgreSQL.
-2. Apache Kafka.
-3. `notification-service`.
-4. `user-service`.
+1. PostgreSQL и Kafka: `docker compose up -d` (в проекте `user-service`)
+2. Создать топик `user-events` (один раз)
+3. `discovery-server`
+4. `config-server`
+5. `notification-service` и `user-service`
+6. `api-gateway`
 
-После запуска обоих микросервисов создание и удаление пользователей автоматически приводит к отправке email-уведомлений.
+После запуска всех модулей создание и удаление пользователей через `http://localhost:8080/api/users` автоматически приводит к отправке email-уведомлений.
 
 ## Проверка работы Kafka
 
@@ -432,27 +487,29 @@ mvn test
 
 Для интеграционных тестов необходим Docker, поскольку Kafka запускается автоматически через Testcontainers.
 
+Для тестов используется отдельный `src/test/resources/application.yml`: в нём отключены config-server и Eureka, поэтому тесты не требуют запущенной инфраструктуры. Адреса Kafka и SMTP подставляются в тесте динамически.
+
 ### Используемые инструменты
 
-| Инструмент | Назначение |
-|------------|------------|
-| JUnit 5 | Запуск тестов |
-| Spring Boot Test | Тестирование Spring-приложения |
-| Testcontainers | Запуск Kafka в Docker |
-| GreenMail | Тестовый SMTP-сервер |
-| Awaitility | Ожидание асинхронной обработки Kafka-событий |
+| Инструмент       | Назначение                                   |
+|------------------|----------------------------------------------|
+| JUnit 5          | Запуск тестов                                |
+| Spring Boot Test | Тестирование Spring-приложения               |
+| Testcontainers   | Запуск Kafka в Docker                        |
+| GreenMail        | Тестовый SMTP-сервер                         |
+| Awaitility       | Ожидание асинхронной обработки Kafka-событий |
 
 ### NotificationIntegrationTest
 
 Интеграционные тесты проверяют следующие сценарии:
 
-| Тест | Проверка |
-|------|----------|
-| `shouldSendEmailWhenUserCreatedThroughKafka` | Получение события `CREATED` и отправка письма |
-| `shouldSendEmailWhenUserDeletedThroughKafka` | Получение события `DELETED` и отправка письма |
-| `shouldSendEmailThroughRestApi` | Отправка письма через REST API |
-| `shouldReturnBadRequestForInvalidEmail` | Проверка валидации email |
-| `shouldExposeOpenApiDocumentation` | Доступность OpenAPI-спецификации с описанием эндпоинта |
+| Тест                                         | Проверка                                               |
+|----------------------------------------------|--------------------------------------------------------|
+| `shouldSendEmailWhenUserCreatedThroughKafka` | Получение события `CREATED` и отправка письма          |
+| `shouldSendEmailWhenUserDeletedThroughKafka` | Получение события `DELETED` и отправка письма          |
+| `shouldSendEmailThroughRestApi`              | Отправка письма через REST API                         |
+| `shouldReturnBadRequestForInvalidEmail`      | Проверка валидации email                               |
+| `shouldExposeOpenApiDocumentation`           | Доступность OpenAPI-спецификации с описанием эндпоинта |
 
 GreenMail используется вместо реального почтового сервера, поэтому тесты не отправляют настоящие письма пользователям.
 
@@ -488,11 +545,14 @@ src/main/java/ru/rudnev/notificationservice/
 │   └── UserEventListener.java
 │
 └── service/
-    ├── EmailService.java              (интерфейс)
-    ├── NotificationService.java       (интерфейс)
+    ├── EmailService.java              
+    ├── NotificationService.java      
     └── impl/
         ├── EmailServiceImpl.java
         └── NotificationServiceImpl.java
+
+src/main/resources/
+└── application.yml 
 ```
 
 Тесты:
@@ -501,6 +561,9 @@ src/main/java/ru/rudnev/notificationservice/
 src/test/java/ru/rudnev/notificationservice/
 └── integration/
     └── NotificationIntegrationTest.java
+
+src/test/resources/
+└── application.yml                    (настройки для тестов без config-server и Eureka)
 ```
 
 ## Обработка ошибок
@@ -508,6 +571,7 @@ src/test/java/ru/rudnev/notificationservice/
 - Ошибки валидации REST-запросов возвращают HTTP 400.
 - Ошибки отправки email логируются и передаются обратно в Kafka Listener.
 - При ошибке обработки Kafka-сообщения оно не должно подтверждаться как успешно обработанное.
+- Если сервис недоступен, REST-запросы через шлюз получают HTTP 503 (circuit breaker на `api-gateway`).
 
 Для production рекомендуется настроить повторные попытки обработки, Dead Letter Topic и механизм защиты от повторной отправки писем.
 
@@ -520,4 +584,4 @@ src/test/java/ru/rudnev/notificationservice/
 - Формирование текста уведомлений централизовано в `NotificationService`.
 - Для отправки писем используется Spring Mail.
 - Для тестирования SMTP используется GreenMail.
-
+- Настройки хранятся во внешнем config-server, регистрация и поиск сервисов выполняются через Eureka.

@@ -1,0 +1,20 @@
+spring:
+    application:
+        name: notification-service
+    kafka:
+        consumer:
+            group-id: notification-group
+    cloud:
+        config:
+            enabled: false
+        discovery:
+            enabled: false
+
+eureka:
+    client:
+        enabled: false
+
+app:
+    kafka:
+        topic:
+            user-events: user-events
